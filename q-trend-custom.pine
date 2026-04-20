@@ -1,5 +1,5 @@
 // This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
-// © tarasenko_
+// © frankantony
 
 //@version=5
 indicator("Q-Trend", overlay = 1) 
@@ -81,7 +81,7 @@ alertcondition(change_up and ls[1] != "B" and strong_buy, "Strong BUY signal", "
 alertcondition(change_down and ls[1] != "S" and strong_sell, "Strong SELL signal", "Q-Trend gave a Strong Sell signal!")
 
 // ======================================================================
-// 🏎️ LAFERRARI ADD-ON: TIER-1 INSTITUTIONAL PHYSICS (V4.1 HUD TELEMETRY)
+// 🏎️ LAFERRARI ADD-ON: TIER-1 INSTITUTIONAL PHYSICS (V4.2 POLARITY FLIP)
 // ======================================================================
 
 // 1. Inputs
@@ -116,10 +116,10 @@ is_trending = adx_val > 25
 max_vol = ta.highest(volume, 50)
 hvn_price = ta.valuewhen(volume == max_vol, close, 0)
 
-// 3. Signal Interception & CONCURRENCY LOCK
-// The bot is now strictly blind to new signals while a trade is actively running
-valid_buy  = change_up and ls[1] != "B" and strong_buy and trade_dir == 0
-valid_sell = change_down and ls[1] != "S" and strong_sell and trade_dir == 0
+// 3. Signal Interception & POLARITY FLIP (Upgraded Lock)
+// ADDED: The bot remains locked, BUT allows an opposite STRONG signal to hijack and reverse the matrix.
+valid_buy  = change_up and ls[1] != "B" and strong_buy and (trade_dir == 0 or trade_dir == -1)
+valid_sell = change_down and ls[1] != "S" and strong_sell and (trade_dir == 0 or trade_dir == 1)
 
 // 4. Execution Physics & Box Generation
 if valid_buy
@@ -128,7 +128,6 @@ if valid_buy
     
     // Volume-Anchored SL Logic
     raw_sl = close - (atr * sl_mult)
-    // If the HVN wall is below our entry but above our raw SL, tuck the stop just under the HVN wall
     sl_level := (hvn_price < entry_price and hvn_price > raw_sl) ? (hvn_price - (atr * 0.2)) : raw_sl
     
     float risk_points = entry_price - sl_level 
@@ -153,7 +152,6 @@ if valid_sell
     tp1_hit     := false
     
     raw_sl = close + (atr * sl_mult)
-    // If the HVN wall is above our entry but below our raw SL, tuck the stop just above the HVN wall
     sl_level := (hvn_price > entry_price and hvn_price < raw_sl) ? (hvn_price + (atr * 0.2)) : raw_sl
     
     float risk_points = sl_level - entry_price 
@@ -204,7 +202,6 @@ if trade_dir != 0
         label.set_textcolor(sl_label, color.gray)
 
 // 6. The Kill-Switch 
-// Removed the opposite-signal exit. The math concludes the trade, not the noise.
 if trade_dir == 1 and not valid_buy
     if low <= sl_level or high >= tp2_level
         trade_dir := 0
@@ -212,3 +209,194 @@ if trade_dir == 1 and not valid_buy
 if trade_dir == -1 and not valid_sell
     if high >= sl_level or low <= tp2_level
         trade_dir := 0
+
+
+// ======================================================================
+// 🏎️ LAFERRARI ADD-ON: INSTITUTIONAL TREND ORACLE (HUD)
+// ======================================================================
+
+// 1. Oracle Inputs
+show_oracle = input.bool(true, "Show Trend Oracle HUD", group="LaFerrari Oracle")
+adx_thresh  = input.int(20, "ADX Trending Threshold", group="LaFerrari Oracle", tooltip="If ADX is below this, the market is structurally Neutral (Chop).")
+
+// 2. Institutional Physics Calculations
+// A. Volume-Weighted Baseline (The Institutional Anchor)
+oracle_vwma = ta.vwma(close, 200)
+anchor_bull = close > oracle_vwma
+
+// B. Exponential Momentum (Micro-Trend)
+oracle_ema20 = ta.ema(close, 20)
+oracle_ema50 = ta.ema(close, 50)
+mom_bull = oracle_ema20 > oracle_ema50
+
+// C. MACD Flow (Momentum Confirmation)
+[macd_line, signal_line, _] = ta.macd(close, 12, 26, 9)
+flow_bull = macd_line > signal_line
+
+// D. Regime Filter (ADX)
+[di_plusOracle, di_minusOracle, adx_oracle] = ta.dmi(14, 14)
+is_trend_active = adx_oracle > adx_thresh
+
+// 3. The Consensus Matrix
+// Scores range from -3 (Max Bearish) to +3 (Max Bullish)
+oracle_score = (anchor_bull ? 1 : -1) + (mom_bull ? 1 : -1) + (flow_bull ? 1 : -1)
+
+string oracle_trend = "NEUTRAL ⚪"
+color  oracle_color = color.gray
+
+if is_trend_active
+    if oracle_score >= 1
+        oracle_trend := "BULLISH 🟢"
+        oracle_color := color.green
+    else if oracle_score <= -1
+        oracle_trend := "BEARISH 🔴"
+        oracle_color := color.red
+else
+    oracle_trend := "CHOP / NEUTRAL 🟡"
+    oracle_color := color.new(color.yellow, 0)
+
+// 4. HUD Generation (Top Right Table)
+var table oracle_hud = table.new(position.top_right, 2, 5, bgcolor=color.new(color.black, 85), frame_color=color.new(color.gray, 80), frame_width=1, border_width=1, border_color=color.new(color.gray, 80))
+
+if show_oracle and barstate.islast
+    // Headers
+    table.cell(oracle_hud, 0, 0, "LAFERRARI ORACLE", text_color=color.white, text_size=size.small, bgcolor=color.new(color.blue, 80))
+    table.merge_cells(oracle_hud, 0, 0, 1, 0)
+
+    // Component 1: Volume
+    table.cell(oracle_hud, 0, 1, "Macro Anchor (VWMA)", text_color=color.gray, text_size=size.small, text_halign=text.align_left)
+    table.cell(oracle_hud, 1, 1, anchor_bull ? "BULL" : "BEAR", text_color=anchor_bull ? color.green : color.red, text_size=size.small)
+
+    // Component 2: Momentum
+    table.cell(oracle_hud, 0, 2, "Tape Momentum", text_color=color.gray, text_size=size.small, text_halign=text.align_left)
+    table.cell(oracle_hud, 1, 2, mom_bull ? "BULL" : "BEAR", text_color=mom_bull ? color.green : color.red, text_size=size.small)
+
+    // Component 3: Regime
+    table.cell(oracle_hud, 0, 3, "Volatility Regime", text_color=color.gray, text_size=size.small, text_halign=text.align_left)
+    table.cell(oracle_hud, 1, 3, is_trend_active ? "TRENDING" : "CHOP", text_color=is_trend_active ? color.white : color.yellow, text_size=size.small)
+
+    // Final Verdict
+    table.cell(oracle_hud, 0, 4, "SYSTEM TREND", text_color=color.white, text_size=size.normal, text_halign=text.align_left)
+    table.cell(oracle_hud, 1, 4, oracle_trend, text_color=oracle_color, text_size=size.normal, text_halign=text.align_right)
+
+
+// ======================================================================
+// 🏎️ LAFERRARI ADD-ON: MTF SPOT RADAR (DERIVATIVE-TO-SPOT LINK)
+// ======================================================================
+
+show_mtf_radar = input.bool(true, "Show MTF Spot Radar", group="LaFerrari Oracle")
+
+// 1. Auto-Detect Spot Symbol (The Cross-Asset Router)
+get_spot_ticker() =>
+    string t = syminfo.ticker
+    string spot = syminfo.tickerid 
+    
+    // Map Option tickers to their TradingView Spot Equivalents
+    if str.contains(t, "NIFTY") and not str.contains(t, "BANKNIFTY") and not str.contains(t, "FINNIFTY") and not str.contains(t, "MIDCPNIFTY")
+        spot := "NSE:NIFTY"
+    if str.contains(t, "BANKNIFTY")
+        spot := "NSE:BANKNIFTY"
+    if str.contains(t, "SENSEX")
+        spot := "BSE:SENSEX"
+    if str.contains(t, "FINNIFTY")
+        spot := "NSE:CNXFINANCE"
+    if str.contains(t, "MIDCPNIFTY")
+        spot := "NSE:MIDCPNIFTY"
+    spot
+
+spot_ticker = get_spot_ticker()
+
+// 2. The Ghost Engine (Encapsulated Q-Trend Math for Background Processing)
+f_qtrend() =>
+    _src = use_ema_smoother == "Yes" ? ta.ema(close, src_ema_period) : close
+    _h = ta.highest(_src, p)
+    _l = ta.lowest(_src, p)
+    _d = _h - _l
+    float _m = na
+    _m := nz(_m[1], (_h + _l) / 2) // nz() is fine here because _m is a float (number)
+    _atr = ta.atr(atr_p)[1]
+    _epsilon = mult * _atr
+    
+    _change_up = (mode == "Type B" ? ta.cross(_src, _m + _epsilon) : ta.crossover(_src, _m + _epsilon)) or _src > _m + _epsilon
+    _change_down = (mode == "Type B" ? ta.cross(_src, _m - _epsilon) : ta.crossunder(_src, _m - _epsilon)) or _src < _m - _epsilon
+    
+    _sb = open < _l + _d / 8 and open >= _l
+    _ss = open > _h - _d / 8 and open <= _h
+    _strong_buy = _sb or _sb[1] or _sb[2] or _sb[3] or _sb[4]
+    _strong_sell = _ss or _ss[1] or _ss[2] or _ss[3] or _ss[4]
+    
+    _m := (_change_up or _change_down) and _m != _m[1] ? _m : _change_up ? _m + _epsilon : _change_down ? _m - _epsilon : nz(_m[1], _m)
+    
+    string _ls = ""
+    // FIX: Replaced nz() with a native string na() fallback check
+    _ls := _change_up ? "B" : _change_down ? "S" : (na(_ls[1]) ? "" : _ls[1])
+    
+    // State Tracker: Locks the signal AT the exact moment of the crossover
+    string _locked_signal = "NS"
+    if _change_up and _ls[1] != "B"
+        _locked_signal := _strong_buy ? "Strong Buy" : "Buy"
+    else if _change_down and _ls[1] != "S"
+        _locked_signal := _strong_sell ? "Strong Sell" : "Sell"
+    else
+        // FIX: Replaced nz() with a native string na() fallback check
+        _locked_signal := na(_locked_signal[1]) ? "NS" : _locked_signal[1]
+        
+    _locked_signal
+
+// 3. Launching the Satellites (Fetching MTF Data for Spot)
+sig_1   = request.security(spot_ticker, "1", f_qtrend())
+sig_5   = request.security(spot_ticker, "5", f_qtrend())
+sig_15  = request.security(spot_ticker, "15", f_qtrend())
+sig_30  = request.security(spot_ticker, "30", f_qtrend())
+sig_60  = request.security(spot_ticker, "60", f_qtrend())
+sig_240 = request.security(spot_ticker, "240", f_qtrend())
+sig_D   = request.security(spot_ticker, "D", f_qtrend())
+
+// 4. Temporal Filter (Calculates your current chart's timeframe in minutes)
+cur_tf = timeframe.isseconds ? timeframe.multiplier / 60 : timeframe.isminutes ? timeframe.multiplier : timeframe.isdaily ? 1440 : timeframe.isweekly ? 7200 : 43200
+
+// 5. Drawing the Dynamic HUD Table
+var table mtf_hud = table.new(position.bottom_right, 8, 2, bgcolor=color.new(color.black, 85), frame_color=color.new(color.gray, 80), frame_width=1, border_width=1, border_color=color.new(color.gray, 80))
+
+get_sig_color(sig) =>
+    sig == "Strong Buy" ? color.green : sig == "Strong Sell" ? color.red : sig == "Buy" ? color.new(color.green, 40) : sig == "Sell" ? color.new(color.red, 40) : color.gray
+
+if show_mtf_radar and barstate.islast
+    // Clear out the Spot prefix logic for a clean display (e.g., "NIFTY SPOT")
+    clean_ticker = str.replace_all(spot_ticker, "NSE:", "")
+    clean_ticker := str.replace_all(clean_ticker, "BSE:", "")
+    
+    // Row 0: Asset Header
+    table.cell(mtf_hud, 0, 0, clean_ticker + " SPOT", text_color=color.white, text_size=size.small, bgcolor=color.new(color.blue, 80))
+    table.merge_cells(mtf_hud, 0, 0, 0, 1) // Merges down for UI cleanly
+    
+    int col = 1
+    
+    // Only display the columns if the timeframe is >= your current chart
+    if cur_tf <= 1
+        table.cell(mtf_hud, col, 0, "1m", text_color=color.gray, text_size=size.small)
+        table.cell(mtf_hud, col, 1, sig_1, text_color=get_sig_color(sig_1), text_size=size.small)
+        col += 1
+    if cur_tf <= 5
+        table.cell(mtf_hud, col, 0, "5m", text_color=color.gray, text_size=size.small)
+        table.cell(mtf_hud, col, 1, sig_5, text_color=get_sig_color(sig_5), text_size=size.small)
+        col += 1
+    if cur_tf <= 15
+        table.cell(mtf_hud, col, 0, "15m", text_color=color.gray, text_size=size.small)
+        table.cell(mtf_hud, col, 1, sig_15, text_color=get_sig_color(sig_15), text_size=size.small)
+        col += 1
+    if cur_tf <= 30
+        table.cell(mtf_hud, col, 0, "30m", text_color=color.gray, text_size=size.small)
+        table.cell(mtf_hud, col, 1, sig_30, text_color=get_sig_color(sig_30), text_size=size.small)
+        col += 1
+    if cur_tf <= 60
+        table.cell(mtf_hud, col, 0, "1h", text_color=color.gray, text_size=size.small)
+        table.cell(mtf_hud, col, 1, sig_60, text_color=get_sig_color(sig_60), text_size=size.small)
+        col += 1
+    if cur_tf <= 240
+        table.cell(mtf_hud, col, 0, "4h", text_color=color.gray, text_size=size.small)
+        table.cell(mtf_hud, col, 1, sig_240, text_color=get_sig_color(sig_240), text_size=size.small)
+        col += 1
+    if cur_tf <= 1440
+        table.cell(mtf_hud, col, 0, "1D", text_color=color.gray, text_size=size.small)
+        table.cell(mtf_hud, col, 1, sig_D, text_color=get_sig_color(sig_D), text_size=size.small)
