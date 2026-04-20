@@ -102,6 +102,7 @@ var int   recovery_count = 0
 
 var box risk_box   = na
 var box reward_box = na
+var box purple_box = na
 
 // HUD Telemetry Labels
 var label sl_label  = na
@@ -143,7 +144,9 @@ if valid_buy
     trade_dir   := 1
     
     risk_box   := box.new(left=bar_index, top=entry_price, bottom=sl_level, right=bar_index+1, bgcolor=color.new(color.red, 85), border_color=color.new(color.red, 50))
-    reward_box := box.new(left=bar_index, top=tp2_level, bottom=entry_price, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
+    float tp_80_level = entry_price + ((tp2_level - entry_price) * 0.8)
+    reward_box := box.new(left=bar_index, top=tp_80_level, bottom=entry_price, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
+    purple_box := box.new(left=bar_index, top=tp2_level, bottom=tp_80_level, right=bar_index+1, bgcolor=color.new(color.purple, 85), border_color=color.new(color.purple, 50))
 
     // Injecting HUD Labels
     sl_label  := label.new(x=bar_index+1, y=sl_level, text="SL: " + str.tostring(sl_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.red, size=size.small)
@@ -167,7 +170,9 @@ if valid_sell
     trade_dir   := -1
 
     risk_box   := box.new(left=bar_index, top=sl_level, bottom=entry_price, right=bar_index+1, bgcolor=color.new(color.red, 85), border_color=color.new(color.red, 50))
-    reward_box := box.new(left=bar_index, top=entry_price, bottom=tp2_level, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
+    float tp_80_level = entry_price - ((entry_price - tp2_level) * 0.8)
+    reward_box := box.new(left=bar_index, top=entry_price, bottom=tp_80_level, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
+    purple_box := box.new(left=bar_index, top=tp_80_level, bottom=tp2_level, right=bar_index+1, bgcolor=color.new(color.purple, 85), border_color=color.new(color.purple, 50))
 
     // Injecting HUD Labels
     sl_label  := label.new(x=bar_index+1, y=sl_level, text="SL: " + str.tostring(sl_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.red, size=size.small)
@@ -178,6 +183,7 @@ if valid_sell
 if trade_dir != 0
     box.set_right(risk_box, bar_index + 1)
     box.set_right(reward_box, bar_index + 1)
+    box.set_right(purple_box, bar_index + 1)
     
     // Extend HUD Labels forward
     label.set_x(sl_label, bar_index + 1)
@@ -234,7 +240,9 @@ if trade_dir == 1 and not valid_buy
             tp2_level   := entry_price + (risk_points * dynamic_rr2)
             
             risk_box   := box.new(left=bar_index, top=entry_price, bottom=sl_level, right=bar_index+1, bgcolor=color.new(color.red, 85), border_color=color.new(color.red, 50))
-            reward_box := box.new(left=bar_index, top=tp2_level, bottom=entry_price, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
+            float tp_80_level = entry_price + ((tp2_level - entry_price) * 0.8)
+            reward_box := box.new(left=bar_index, top=tp_80_level, bottom=entry_price, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
+            purple_box := box.new(left=bar_index, top=tp2_level, bottom=tp_80_level, right=bar_index+1, bgcolor=color.new(color.purple, 85), border_color=color.new(color.purple, 50))
 
             sl_label  := label.new(x=bar_index+1, y=sl_level, text="SL: " + str.tostring(sl_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.red, size=size.small)
             tp1_label := label.new(x=bar_index+1, y=tp1_level, text="TP1: " + str.tostring(tp1_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.gray, size=size.small)
@@ -259,7 +267,9 @@ if trade_dir == -1 and not valid_sell
             tp2_level   := entry_price - (risk_points * dynamic_rr2)
             
             risk_box   := box.new(left=bar_index, top=sl_level, bottom=entry_price, right=bar_index+1, bgcolor=color.new(color.red, 85), border_color=color.new(color.red, 50))
-            reward_box := box.new(left=bar_index, top=entry_price, bottom=tp2_level, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
+            float tp_80_level = entry_price - ((entry_price - tp2_level) * 0.8)
+            reward_box := box.new(left=bar_index, top=entry_price, bottom=tp_80_level, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
+            purple_box := box.new(left=bar_index, top=tp_80_level, bottom=tp2_level, right=bar_index+1, bgcolor=color.new(color.purple, 85), border_color=color.new(color.purple, 50))
 
             sl_label  := label.new(x=bar_index+1, y=sl_level, text="SL: " + str.tostring(sl_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.red, size=size.small)
             tp1_label := label.new(x=bar_index+1, y=tp1_level, text="TP1: " + str.tostring(tp1_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.gray, size=size.small)
