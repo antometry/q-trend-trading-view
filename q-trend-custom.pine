@@ -221,7 +221,7 @@ if trade_dir == 1 and not valid_buy
     if high >= tp2_level
         trade_dir := 0
     else if low <= sl_level
-        if phoenix_anchor_bull and phoenix_mom_bull and is_trending and phoenix_score >= 1 and recovery_count < max_recovery
+        if phoenix_anchor_bull and (phoenix_mom_bull or phoenix_flow_bull) and is_trending and recovery_count < max_recovery
             entry_price    := close 
             tp1_hit        := false
             recovery_count += 1
@@ -246,7 +246,7 @@ if trade_dir == -1 and not valid_sell
     if low <= tp2_level
         trade_dir := 0
     else if high >= sl_level
-        if not phoenix_anchor_bull and not phoenix_mom_bull and is_trending and phoenix_score <= -1 and recovery_count < max_recovery
+        if not phoenix_anchor_bull and (not phoenix_mom_bull or not phoenix_flow_bull) and is_trending and recovery_count < max_recovery
             entry_price    := close 
             tp1_hit        := false
             recovery_count += 1
