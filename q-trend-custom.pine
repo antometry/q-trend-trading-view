@@ -1,5 +1,5 @@
 // This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
-// © frankantony
+// © frankantony32
 
 //@version=5
 indicator("Q-Trend", overlay = 1) 
@@ -81,7 +81,7 @@ alertcondition(change_up and ls[1] != "B" and strong_buy, "Strong BUY signal", "
 alertcondition(change_down and ls[1] != "S" and strong_sell, "Strong SELL signal", "Q-Trend gave a Strong Sell signal!")
 
 // ======================================================================
-// 🏎️ LAFERRARI ADD-ON: TIER-1 INSTITUTIONAL PHYSICS (V4.2 POLARITY FLIP)
+// 🏎️ LAFERRARI ADD-ON: TIER-1 INSTITUTIONAL PHYSICS (V4.3 PHOENIX FLIP)
 // ======================================================================
 
 // 1. Inputs
@@ -89,14 +89,16 @@ sl_mult     = input.float(1.5, "Stop Loss ATR Multiplier", step=0.1, group="LaFe
 rr_tp1      = input.float(1.5, "Target 1 (Breakeven Trigger)", step=0.1, group="LaFerrari Execution")
 rr_tp2_base = input.float(2.0, "Target 2 (Choppy Regime)", step=0.1, group="LaFerrari Execution")
 rr_tp2_max  = input.float(5.0, "Target 2 (Trend Regime)", step=0.1, group="LaFerrari Execution")
+max_recovery = input.int(1, "Max Average Downs (Phoenix)", group="LaFerrari Execution", tooltip="How many times the bot will reload a stopped-out trade if the Oracle aligns.")
 
 // 2. State Memory
-var float entry_price = na
-var float sl_level    = na
-var float tp1_level   = na
-var float tp2_level   = na
-var int   trade_dir   = 0
-var bool  tp1_hit     = false
+var float entry_price    = na
+var float sl_level       = na
+var float tp1_level      = na
+var float tp2_level      = na
+var int   trade_dir      = 0
+var bool  tp1_hit        = false
+var int   recovery_count = 0 
 
 var box risk_box   = na
 var box reward_box = na
@@ -123,8 +125,9 @@ valid_sell = change_down and ls[1] != "S" and strong_sell and (trade_dir == 0 or
 
 // 4. Execution Physics & Box Generation
 if valid_buy
-    entry_price := close
-    tp1_hit     := false
+    entry_price    := close
+    tp1_hit        := false
+    recovery_count := 0 
     
     // Volume-Anchored SL Logic
     raw_sl = close - (atr * sl_mult)
@@ -148,8 +151,9 @@ if valid_buy
     tp2_label := label.new(x=bar_index+1, y=tp2_level, text="TP2: " + str.tostring(tp2_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.green, size=size.small)
 
 if valid_sell
-    entry_price := close
-    tp1_hit     := false
+    entry_price    := close
+    tp1_hit        := false
+    recovery_count := 0 
     
     raw_sl = close + (atr * sl_mult)
     sl_level := (hvn_price > entry_price and hvn_price < raw_sl) ? (hvn_price + (atr * 0.2)) : raw_sl
@@ -201,14 +205,67 @@ if trade_dir != 0
         label.set_text(sl_label, "BE: " + str.tostring(entry_price, format.mintick))
         label.set_textcolor(sl_label, color.gray)
 
-// 6. The Kill-Switch 
+// --- PHOENIX ORACLE MATH ---
+// Computed locally to ensure perfect compilation without reordering your blocks
+phoenix_vwma = ta.vwma(close, 200)
+phoenix_anchor_bull = close > phoenix_vwma
+phoenix_ema20 = ta.ema(close, 20)
+phoenix_ema50 = ta.ema(close, 50)
+phoenix_mom_bull = phoenix_ema20 > phoenix_ema50
+[phoenix_macd, phoenix_sig, _] = ta.macd(close, 12, 26, 9)
+phoenix_flow_bull = phoenix_macd > phoenix_sig
+phoenix_score = (phoenix_anchor_bull ? 1 : -1) + (phoenix_mom_bull ? 1 : -1) + (phoenix_flow_bull ? 1 : -1)
+
+// 6. The Kill-Switch & PHOENIX PROTOCOL (Averaging Down)
 if trade_dir == 1 and not valid_buy
-    if low <= sl_level or high >= tp2_level
+    if high >= tp2_level
         trade_dir := 0
+    else if low <= sl_level
+        if phoenix_anchor_bull and phoenix_mom_bull and is_trending and phoenix_score >= 1 and recovery_count < max_recovery
+            entry_price    := close 
+            tp1_hit        := false
+            recovery_count += 1
+            
+            raw_sl = close - (atr * sl_mult)
+            sl_level := (hvn_price < entry_price and hvn_price > raw_sl) ? (hvn_price - (atr * 0.2)) : raw_sl
+            float risk_points = entry_price - sl_level 
+            tp1_level   := entry_price + (risk_points * rr_tp1)
+            dynamic_rr2 = is_trending ? rr_tp2_max : rr_tp2_base
+            tp2_level   := entry_price + (risk_points * dynamic_rr2)
+            
+            risk_box   := box.new(left=bar_index, top=entry_price, bottom=sl_level, right=bar_index+1, bgcolor=color.new(color.red, 85), border_color=color.new(color.red, 50))
+            reward_box := box.new(left=bar_index, top=tp2_level, bottom=entry_price, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
+
+            sl_label  := label.new(x=bar_index+1, y=sl_level, text="SL: " + str.tostring(sl_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.red, size=size.small)
+            tp1_label := label.new(x=bar_index+1, y=tp1_level, text="TP1: " + str.tostring(tp1_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.gray, size=size.small)
+            tp2_label := label.new(x=bar_index+1, y=tp2_level, text="TP2: " + str.tostring(tp2_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.green, size=size.small)
+        else
+            trade_dir := 0
 
 if trade_dir == -1 and not valid_sell
-    if high >= sl_level or low <= tp2_level
+    if low <= tp2_level
         trade_dir := 0
+    else if high >= sl_level
+        if not phoenix_anchor_bull and not phoenix_mom_bull and is_trending and phoenix_score <= -1 and recovery_count < max_recovery
+            entry_price    := close 
+            tp1_hit        := false
+            recovery_count += 1
+            
+            raw_sl = close + (atr * sl_mult)
+            sl_level := (hvn_price > entry_price and hvn_price < raw_sl) ? (hvn_price + (atr * 0.2)) : raw_sl
+            float risk_points = sl_level - entry_price 
+            tp1_level   := entry_price - (risk_points * rr_tp1)
+            dynamic_rr2 = is_trending ? rr_tp2_max : rr_tp2_base
+            tp2_level   := entry_price - (risk_points * dynamic_rr2)
+            
+            risk_box   := box.new(left=bar_index, top=sl_level, bottom=entry_price, right=bar_index+1, bgcolor=color.new(color.red, 85), border_color=color.new(color.red, 50))
+            reward_box := box.new(left=bar_index, top=entry_price, bottom=tp2_level, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
+
+            sl_label  := label.new(x=bar_index+1, y=sl_level, text="SL: " + str.tostring(sl_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.red, size=size.small)
+            tp1_label := label.new(x=bar_index+1, y=tp1_level, text="TP1: " + str.tostring(tp1_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.gray, size=size.small)
+            tp2_label := label.new(x=bar_index+1, y=tp2_level, text="TP2: " + str.tostring(tp2_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.green, size=size.small)
+        else
+            trade_dir := 0
 
 
 // ======================================================================
@@ -278,8 +335,7 @@ if show_oracle and barstate.islast
     // Final Verdict
     table.cell(oracle_hud, 0, 4, "SYSTEM TREND", text_color=color.white, text_size=size.normal, text_halign=text.align_left)
     table.cell(oracle_hud, 1, 4, oracle_trend, text_color=oracle_color, text_size=size.normal, text_halign=text.align_right)
-
-
+    
 // ======================================================================
 // 🏎️ LAFERRARI ADD-ON: MTF SPOT RADAR (DERIVATIVE-TO-SPOT LINK)
 // ======================================================================
