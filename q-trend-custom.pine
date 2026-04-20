@@ -1,0 +1,184 @@
+// This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © tarasenko_
+
+//@version=5
+indicator("Q-Trend", overlay = 1) 
+
+
+// Inputs
+src = input(close, "Source", group = "Main settings")
+p = input.int(200, "Trend period", group = "Main settings", tooltip = "Changes STRONG signals' sensitivity.", minval = 1)
+atr_p = input.int(14, "ATR Period", group = "Main settings", minval = 1)
+mult = input.float(1.0, "ATR Multiplier", step = 0.1, group = "Main settings", tooltip = "Changes sensitivity: higher period = higher sensitivty.")
+mode = input.string("Type A", "Signal mode", options = ["Type A", "Type B"], group = "Mode")
+use_ema_smoother = input.string("No", "Smooth source with EMA?", options = ["Yes", "No"], group = "Source")
+src_ema_period = input(3, "EMA Smoother period", group = "Source")
+color_bars = input(true, "Color bars?", group = "Addons")
+show_tl = input(true, "Show trend line?", group = "Addons")
+signals_view = input.string("All", "Signals to show", options = ["All", "Buy/Sell", "Strong", "None"], group = "Signal's Addon")
+signals_shape = input.string("Labels", "Signal's shape", options = ["Labels", "Arrows"], group = "Signal's Addon")
+buy_col = input(color.green, "Buy colour", group = "Signal's Addon", inline = "BS")
+sell_col = input(color.red, "Sell colour", group = "Signal's Addon", inline = "BS")
+
+
+
+
+// Calculations
+src := use_ema_smoother == "Yes" ? ta.ema(src, src_ema_period) : src // Source;
+
+h = ta.highest(src, p) // Highest of src p-bars back;
+l = ta.lowest(src, p) // Lowest of src p-bars back.
+d = h - l
+
+ls = "" // Tracker of last signal
+
+m = (h + l) / 2 // Initial trend line;
+m := bar_index > p ? m[1] : m
+
+atr = ta.atr(atr_p)[1] // ATR;
+epsilon = mult * atr // Epsilon is a mathematical variable used in many different theorems in order to simplify work with mathematical object. Here it used as sensitivity measure.
+
+change_up = (mode == "Type B" ? ta.cross(src, m + epsilon) : ta.crossover(src, m + epsilon)) or src > m + epsilon // If price breaks trend line + epsilon (so called higher band), then it is time to update the value of a trend line;
+change_down = (mode == "Type B" ? ta.cross(src, m - epsilon) : ta.crossunder(src, m - epsilon)) or src < m - epsilon // If price breaks trend line - epsilon (so called higher band), then it is time to update the value of a trend line.
+sb = open < l + d / 8 and open >= l
+ss = open > h - d / 8 and open <= h
+strong_buy = sb or sb[1] or sb[2] or sb[3] or sb[4]
+strong_sell = ss or ss[1] or ss[2] or ss[3] or ss[4]
+
+m := (change_up or change_down) and m != m[1] ? m : change_up ? m + epsilon : change_down ? m - epsilon : nz(m[1], m) // Updating the trend line.
+
+ls := change_up ? "B" : change_down ? "S" : ls[1] // Last signal. Helps avoid multiple labels in a row with the same signal;
+colour = ls == "B" ? buy_col : sell_col // Colour of the trend line.
+buy_shape   = signals_shape == "Labels" ? shape.labelup     : shape.triangleup
+sell_shape  = signals_shape == "Labels" ? shape.labeldown   : shape.triangledown
+
+
+
+
+// Plottings
+plot(show_tl ? m : na, "trend line", colour, 3) // Plotting the trend line.
+
+// Signals with label shape
+plotshape(signals_shape == "Labels" and (signals_view == "All" or signals_view == "Buy/Sell") and change_up and ls[1] != "B" and not strong_buy, "Buy signal"       , color = colour, style = buy_shape , location = location.belowbar, size = size.normal, text = "BUY", textcolor = color.white)      // Plotting the BUY signal;
+plotshape(signals_shape == "Labels" and (signals_view == "All" or signals_view == "Buy/Sell") and change_down and ls[1] != "S" and not strong_sell, "Sell signal"   , color = colour, style = sell_shape, size = size.normal, text = "SELL", textcolor = color.white)                                   // Plotting the SELL signal.
+plotshape(signals_shape == "Labels" and (signals_view == "All" or signals_view == "Strong") and change_up and ls[1] != "B" and strong_buy, "Strong Buy signal"      , color = colour, style = buy_shape , location = location.belowbar, size = size.normal, text = "STRONG", textcolor = color.white)   // Plotting the STRONG BUY signal;
+plotshape(signals_shape == "Labels" and (signals_view == "All" or signals_view == "Strong") and change_down and ls[1] != "S" and strong_sell, "Strong Sell signal"  , color = colour, style = sell_shape, size = size.normal, text = "STRONG", textcolor = color.white)                                 // Plotting the STRONG SELL signal.
+
+// Signal with arrow shape
+plotshape(signals_shape == "Arrows" and (signals_view == "All" or signals_view == "Buy/Sell") and change_up and ls[1] != "B" and not strong_buy, "Buy signal"       , color = colour, style = buy_shape , location = location.belowbar, size = size.tiny) // Plotting the BUY signal;
+plotshape(signals_shape == "Arrows" and (signals_view == "All" or signals_view == "Buy/Sell") and change_down and ls[1] != "S" and not strong_sell, "Sell signal"   , color = colour, style = sell_shape, size = size.tiny)                               // Plotting the SELL signal.
+plotshape(signals_shape == "Arrows" and (signals_view == "All" or signals_view == "Strong") and change_up and ls[1] != "B" and strong_buy, "Strong Buy signal"      , color = colour, style = buy_shape , location = location.belowbar, size = size.tiny) // Plotting the STRONG BUY signal;
+plotshape(signals_shape == "Arrows" and (signals_view == "All" or signals_view == "Strong") and change_down and ls[1] != "S" and strong_sell, "Strong Sell signal"  , color = colour, style = sell_shape, size = size.tiny)                               // Plotting the STRONG SELL signal.
+
+barcolor(color_bars ? colour : na) // Bar coloring
+
+
+// Alerts
+alertcondition(change_up and ls[1] != "B", "Q-Trend BUY", "Q-Trend BUY signal were given.") // Buy alert.
+alertcondition(change_down and ls[1] != "S", "Q-Trend SELL", "Q-Trend SELL signal were given.") // Sell alert.
+alertcondition((change_up and ls[1] != "B") or (change_down and ls[1] != "S"), "Q-Trend Signal", "Q-Trend gave you a signal!")
+alertcondition(change_up and ls[1] != "B" and strong_buy, "Strong BUY signal", "Q-Trend gave a Strong Buy signal!")
+alertcondition(change_down and ls[1] != "S" and strong_sell, "Strong SELL signal", "Q-Trend gave a Strong Sell signal!")
+
+// ======================================================================
+// 🏎️ LAFERRARI ADD-ON: TIER-1 INSTITUTIONAL PHYSICS (V4 OMNI-UPGRADE)
+// ======================================================================
+
+// 1. Inputs
+sl_mult     = input.float(1.5, "Stop Loss ATR Multiplier", step=0.1, group="LaFerrari Execution")
+rr_tp1      = input.float(1.5, "Target 1 (Breakeven Trigger)", step=0.1, group="LaFerrari Execution")
+rr_tp2_base = input.float(2.0, "Target 2 (Choppy Regime)", step=0.1, group="LaFerrari Execution")
+rr_tp2_max  = input.float(5.0, "Target 2 (Trend Regime)", step=0.1, group="LaFerrari Execution")
+
+// 2. State Memory
+var float entry_price = na
+var float sl_level    = na
+var float tp1_level   = na
+var float tp2_level   = na
+var int   trade_dir   = 0
+var bool  tp1_hit     = false
+
+var box risk_box   = na
+var box reward_box = na
+
+// --- NEW INSTITUTIONAL PHYSICS ENGINES ---
+
+// A. Regime Tracker (ADX Momentum Matrix)
+[plusDI, minusDI, adx_val] = ta.dmi(14, 14)
+is_trending = adx_val > 25
+
+// B. Micro-Volume Profile (HVN Node Locator)
+max_vol = ta.highest(volume, 50)
+hvn_price = ta.valuewhen(volume == max_vol, close, 0)
+
+// 3. Signal Interception & CONCURRENCY LOCK
+// The bot is now strictly blind to new signals while a trade is actively running
+valid_buy  = change_up and ls[1] != "B" and strong_buy and trade_dir == 0
+valid_sell = change_down and ls[1] != "S" and strong_sell and trade_dir == 0
+
+// 4. Execution Physics & Box Generation
+if valid_buy
+    entry_price := close
+    tp1_hit     := false
+    
+    // Volume-Anchored SL Logic
+    raw_sl = close - (atr * sl_mult)
+    // If the HVN wall is below our entry but above our raw SL, tuck the stop just under the HVN wall
+    sl_level := (hvn_price < entry_price and hvn_price > raw_sl) ? (hvn_price - (atr * 0.2)) : raw_sl
+    
+    float risk_points = entry_price - sl_level 
+    tp1_level   := entry_price + (risk_points * rr_tp1)
+    
+    // Regime-Adaptive Expansion
+    dynamic_rr2 = is_trending ? rr_tp2_max : rr_tp2_base
+    tp2_level   := entry_price + (risk_points * dynamic_rr2)
+    
+    trade_dir   := 1
+    
+    risk_box   := box.new(left=bar_index, top=entry_price, bottom=sl_level, right=bar_index+1, bgcolor=color.new(color.red, 85), border_color=color.new(color.red, 50))
+    reward_box := box.new(left=bar_index, top=tp2_level, bottom=entry_price, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
+
+if valid_sell
+    entry_price := close
+    tp1_hit     := false
+    
+    raw_sl = close + (atr * sl_mult)
+    // If the HVN wall is above our entry but below our raw SL, tuck the stop just above the HVN wall
+    sl_level := (hvn_price > entry_price and hvn_price < raw_sl) ? (hvn_price + (atr * 0.2)) : raw_sl
+    
+    float risk_points = sl_level - entry_price 
+    tp1_level   := entry_price - (risk_points * rr_tp1)
+    
+    dynamic_rr2 = is_trending ? rr_tp2_max : rr_tp2_base
+    tp2_level   := entry_price - (risk_points * dynamic_rr2)
+    
+    trade_dir   := -1
+
+    risk_box   := box.new(left=bar_index, top=sl_level, bottom=entry_price, right=bar_index+1, bgcolor=color.new(color.red, 85), border_color=color.new(color.red, 50))
+    reward_box := box.new(left=bar_index, top=entry_price, bottom=tp2_level, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
+
+// 5. The Extension Matrix & Shadow Trailing Stop
+if trade_dir != 0
+    box.set_right(risk_box, bar_index + 1)
+    box.set_right(reward_box, bar_index + 1)
+    
+    // Shadow Trailing Stop Trigger (Snaps to breakeven when TP1 is tagged)
+    if trade_dir == 1 and not tp1_hit and high >= tp1_level
+        tp1_hit := true
+        sl_level := entry_price // Move mathematical stop to breakeven
+        box.set_bottom(risk_box, entry_price) // Visually shrink risk box to zero
+        
+    if trade_dir == -1 and not tp1_hit and low <= tp1_level
+        tp1_hit := true
+        sl_level := entry_price
+        box.set_top(risk_box, entry_price)
+
+// 6. The Kill-Switch 
+// Removed the opposite-signal exit. The math concludes the trade, not the noise.
+if trade_dir == 1 and not valid_buy
+    if low <= sl_level or high >= tp2_level
+        trade_dir := 0
+
+if trade_dir == -1 and not valid_sell
+    if high >= sl_level or low <= tp2_level
+        trade_dir := 0
