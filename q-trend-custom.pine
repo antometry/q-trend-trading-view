@@ -81,7 +81,7 @@ alertcondition(change_up and ls[1] != "B" and strong_buy, "Strong BUY signal", "
 alertcondition(change_down and ls[1] != "S" and strong_sell, "Strong SELL signal", "Q-Trend gave a Strong Sell signal!")
 
 // ======================================================================
-// 🏎️ LAFERRARI ADD-ON: TIER-1 INSTITUTIONAL PHYSICS (V4 OMNI-UPGRADE)
+// 🏎️ LAFERRARI ADD-ON: TIER-1 INSTITUTIONAL PHYSICS (V4.1 HUD TELEMETRY)
 // ======================================================================
 
 // 1. Inputs
@@ -100,6 +100,11 @@ var bool  tp1_hit     = false
 
 var box risk_box   = na
 var box reward_box = na
+
+// HUD Telemetry Labels
+var label sl_label  = na
+var label tp1_label = na
+var label tp2_label = na
 
 // --- NEW INSTITUTIONAL PHYSICS ENGINES ---
 
@@ -138,6 +143,11 @@ if valid_buy
     risk_box   := box.new(left=bar_index, top=entry_price, bottom=sl_level, right=bar_index+1, bgcolor=color.new(color.red, 85), border_color=color.new(color.red, 50))
     reward_box := box.new(left=bar_index, top=tp2_level, bottom=entry_price, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
 
+    // Injecting HUD Labels
+    sl_label  := label.new(x=bar_index+1, y=sl_level, text="SL: " + str.tostring(sl_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.red, size=size.small)
+    tp1_label := label.new(x=bar_index+1, y=tp1_level, text="TP1: " + str.tostring(tp1_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.gray, size=size.small)
+    tp2_label := label.new(x=bar_index+1, y=tp2_level, text="TP2: " + str.tostring(tp2_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.green, size=size.small)
+
 if valid_sell
     entry_price := close
     tp1_hit     := false
@@ -157,10 +167,20 @@ if valid_sell
     risk_box   := box.new(left=bar_index, top=sl_level, bottom=entry_price, right=bar_index+1, bgcolor=color.new(color.red, 85), border_color=color.new(color.red, 50))
     reward_box := box.new(left=bar_index, top=entry_price, bottom=tp2_level, right=bar_index+1, bgcolor=color.new(color.green, 85), border_color=color.new(color.green, 50))
 
+    // Injecting HUD Labels
+    sl_label  := label.new(x=bar_index+1, y=sl_level, text="SL: " + str.tostring(sl_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.red, size=size.small)
+    tp1_label := label.new(x=bar_index+1, y=tp1_level, text="TP1: " + str.tostring(tp1_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.gray, size=size.small)
+    tp2_label := label.new(x=bar_index+1, y=tp2_level, text="TP2: " + str.tostring(tp2_level, format.mintick), style=label.style_label_left, color=color.new(color.black, 100), textcolor=color.green, size=size.small)
+
 // 5. The Extension Matrix & Shadow Trailing Stop
 if trade_dir != 0
     box.set_right(risk_box, bar_index + 1)
     box.set_right(reward_box, bar_index + 1)
+    
+    // Extend HUD Labels forward
+    label.set_x(sl_label, bar_index + 1)
+    label.set_x(tp1_label, bar_index + 1)
+    label.set_x(tp2_label, bar_index + 1)
     
     // Shadow Trailing Stop Trigger (Snaps to breakeven when TP1 is tagged)
     if trade_dir == 1 and not tp1_hit and high >= tp1_level
@@ -168,10 +188,20 @@ if trade_dir != 0
         sl_level := entry_price // Move mathematical stop to breakeven
         box.set_bottom(risk_box, entry_price) // Visually shrink risk box to zero
         
+        // Update the HUD to show Breakeven
+        label.set_y(sl_label, entry_price)
+        label.set_text(sl_label, "BE: " + str.tostring(entry_price, format.mintick))
+        label.set_textcolor(sl_label, color.gray)
+        
     if trade_dir == -1 and not tp1_hit and low <= tp1_level
         tp1_hit := true
         sl_level := entry_price
         box.set_top(risk_box, entry_price)
+        
+        // Update the HUD to show Breakeven
+        label.set_y(sl_label, entry_price)
+        label.set_text(sl_label, "BE: " + str.tostring(entry_price, format.mintick))
+        label.set_textcolor(sl_label, color.gray)
 
 // 6. The Kill-Switch 
 // Removed the opposite-signal exit. The math concludes the trade, not the noise.
